@@ -23,15 +23,39 @@
   let showFovProjection = true;          // 画角内の客席・登壇者だけを立面図に表示
 
   // ---------------------------------------------------------------- 計算の窓口
-  function guestTargets() {
-    return window.tabGuestsModule ? window.tabGuestsModule.getAimTargets() : [];
+  /** 司会台・演台の後ろに立つ人 (司会者 / 演台の登壇者) の位置 */
+  function hostPoint(pd) {
+    const a = (pd.angle || 0) * Math.PI / 180, off = pd.d / 2 + 200;
+    return { x: pd.x + off * Math.sin(a), y: pd.y - off * Math.cos(a) };
+  }
+  function hostName(pd) { return (pd.name || '演台') + (pd.type === 'lecture' ? 'の登壇者' : 'の司会者'); }
+  /** 司会者・演台の登壇者もカメラの狙う対象にする (登壇者と同じ形式) */
+  function hostTargets() {
+    return (window.podiums || []).filter(pd => pd.enabled && pd.hasHost).map(pd => {
+      const q = hostPoint(pd);
+      return { id: pd.id + '_host', name: hostName(pd), x: q.x, y: q.y, h: 1600, type: 'standing', seatH: 0, isHost: true,
+        baseZ: window.isInsideStage(pd.x, pd.y) ? window.stage.h : 0 };
+    });
+  }
+  function guestTargets(cam) {
+    const g = window.tabGuestsModule ? window.tabGuestsModule.getAimTargets() : [];
+    // 1人の寄りでは司会も選べる。集合は、チェックしたときだけ司会・演台の人も含める
+    return (cam && (cam.shotType === 'guest_single' || cam.includeHosts)) ? g.concat(hostTargets()) : g;
+  }
+  function allTargetOptions() {
+    const g = window.tabGuestsModule ? window.tabGuestsModule.list.map(v => ({ value: v.id, label: v.name || v.id })) : [];
+    return g.concat(hostTargets().map(h => ({ value: h.id, label: '🎤 ' + h.name })));
   }
 
   /** 照準・画角と頭被りシミュレーション。※自動ショットでは cam.fov を計算値で更新する仕様 */
   function analyze(cam) {
     if (!cam) return null;
     try {
-      const aim = CA.calculateAimAndFov(cam, window.stage, guestTargets(), CB.CAMERA_MODELS);
+      // ステージを削除しているときの「ステージ全景」は、登壇者・司会全員の集合として扱う
+      const noStage = window.stage.enabled === false && cam.shotType === 'stage_ff';
+      const cc = noStage ? Object.assign({}, cam, { shotType: 'guest_group', includeHosts: true }) : cam;
+      const aim = CA.calculateAimAndFov(cc, window.stage, guestTargets(cc), CB.CAMERA_MODELS);
+      if (noStage) cam.fov = cc.fov;
       const sim = CA.simulateHeightClearance(cam, aim, window.seats, window.totalHeadZ, undefined, window.chair);
       return { aim, sim };
     } catch (e) {
@@ -171,7 +195,7 @@
 
   /** 視線を遮る物 (客席の人・椅子、テーブル、舞台什器、司会台、機材、モニター) を球/カプセル/箱にして返す */
   function buildBlockers() {
-    const st = window.stage, inSt = (x, y) => window.isInsideStage(x, y);
+    const st = Object.assign({}, window.stage, { h: window.stage.enabled === false ? 0 : window.stage.h }), inSt = (x, y) => window.isInsideStage(x, y);
     const caps = [], boxes = [];
     const ch = window.chair || { w: 500, d: 500, h: 420, backH: 400 }, headZ = window.totalHeadZ || 1270;
     (window.seats || []).forEach(sd => {
@@ -212,9 +236,8 @@
     const L = [cam.x, cam.y, cam.lensH || 0];
     const people = G.list.map(g => ({ g, parts: G.getBodyParts(g) }));
     (window.podiums || []).filter(pd => pd.enabled && pd.hasHost).forEach(pd => {     // 司会者・演台の登壇者 (演台の後ろに立つ)
-      const a = (pd.angle || 0) * Math.PI / 180, off = pd.d / 2 + 200;
-      const bx = pd.x + 0 * Math.cos(a) - (-off) * Math.sin(a), by = pd.y + 0 * Math.sin(a) + (-off) * Math.cos(a);
-      people.push({ g: { id: pd.id + '_host', name: (pd.name || '演台') + (pd.type === 'lecture' ? 'の登壇者' : 'の司会者') },
+      const q = hostPoint(pd), bx = q.x, by = q.y;
+      people.push({ g: { id: pd.id + '_host', name: hostName(pd) },
         parts: G.makeBodyParts({ x: bx, y: by, z0: window.isInsideStage(pd.x, pd.y) ? window.stage.h : 0, type: 'standing', h: 1600, yaw: pd.angle || 0 }) });
     });
     return people.map(pp => {
@@ -266,11 +289,11 @@
     // 地平線より下を床色に
     const hz = P(cam.x + Math.cos(a.aim.hAngle) * 1e6, cam.y + Math.sin(a.aim.hAngle) * 1e6, cam.lensH || 0);
     if (hz) { g.fillStyle = '#e8ecf2'; g.fillRect(0, Math.max(0, hz.y), W, H); }
-    const st = window.stage, items = [];
+    const st = Object.assign({}, window.stage, { h: window.stage.enabled === false ? 0 : window.stage.h }), items = [];
     const inSt = (x, y) => window.isInsideStage(x, y);
     const rot = (cx, cy, ang, lx, ly) => { const r = (ang || 0) * Math.PI / 180; return [cx + lx * Math.cos(r) - ly * Math.sin(r), cy + lx * Math.sin(r) + ly * Math.cos(r)]; };
     const add = (cx, cy, w, d, ang, z0, z1, fill, stroke) => items.push(Object.assign(boxCorners(cx, cy, w, d, ang, z0, z1), { fill, stroke }));
-    add(st.x + st.w / 2, st.y + st.d / 2, st.w, st.d, 0, 0, st.h, '#ffffff', '#0f172a');
+    if (window.stage.enabled !== false) add(st.x + st.w / 2, st.y + st.d / 2, st.w, st.d, 0, 0, st.h, '#ffffff', '#0f172a');
     const fac = window.tabFacilityModule;
     (window.panels || []).filter(p => p.enabled !== false).forEach(p => {
       const pos = fac.getPanelPos(p), zr = fac.getPanelZRange(p);
@@ -509,7 +532,7 @@
             <select id="camShotType">
               <option value="stage_ff">🎬 ステージ全景 (ロング)</option>
               <option value="guest_group">👥 登壇者全員 (集合)</option>
-              <option value="guest_single">👤 登壇者 1人 (寄り)</option>
+              <option value="guest_single">👤 登壇者・司会 1人 (寄り)</option>
               <option value="manual_angle">🕹️ 手動照準・画角</option>
             </select>
           </div>
@@ -522,7 +545,8 @@
             <option value="BS">BS 胸上</option>
             <option value="CU">CU 肩上</option>
           </select></div></div>
-        <div class="ui-row full hidden" id="camTargetGuestBox"><div class="input-box"><label>ターゲット登壇者</label><select id="camTargetGuest"></select></div></div>
+        <div class="ui-row full hidden" id="camTargetGuestBox"><div class="input-box"><label>ターゲット (登壇者・司会)</label><select id="camTargetGuest"></select></div></div>
+        <div class="ui-row full hidden" id="camGroupHostsBox"><label class="chk"><input type="checkbox" id="camGroupHosts"> 司会・演台の人も含める</label></div>
         <div class="ui-row full"><div class="input-box"><label>画角 (FOV: <b id="fovValDisplay">22.7</b>°)</label><input type="range" id="camFovSlider" min="0.5" max="120" step="0.1"></div></div>
         <div class="ui-row">
           <div class="input-box"><label>焦点距離 f (mm)</label><input type="number" id="camFocal" step="0.5" min="1"></div>
@@ -656,6 +680,11 @@
       c.framing = e.target.value;
       updateUI(); redraw(); commit('構図');
     });
+    $('camGroupHosts').addEventListener('change', e => {
+      const c = sel(); if (!c) return;
+      c.includeHosts = e.target.checked;
+      updateUI(); redraw(); commit('集合に司会を含める');
+    });
     $('camTargetGuest').addEventListener('change', e => {
       const c = sel(); if (!c) return;
       c.targetGuestId = e.target.value;
@@ -759,7 +788,7 @@
 
     if (!light) {
       U.fillSelect('camSelect', all.map(c => ({ value: c.id, label: c.name })), cam ? cam.id : '');
-      U.fillSelect('camTargetGuest', window.tabGuestsModule.list.map(g => ({ value: g.id, label: g.name || g.id })), cam ? cam.targetGuestId : '');
+      U.fillSelect('camTargetGuest', allTargetOptions(), cam ? cam.targetGuestId : '');
     }
 
     updatePlatformUI(light);
@@ -803,7 +832,9 @@
     $('camFramingBox').classList.toggle('hidden', !guestShot);
     $('camFraming').value = cam.framing || 'FF';
     $('camTargetGuestBox').classList.toggle('hidden', cam.shotType !== 'guest_single');
-    if (cam.shotType === 'guest_single') $('camTargetGuest').value = cam.targetGuestId || (window.tabGuestsModule.list[0] || {}).id || '';
+    if (cam.shotType === 'guest_single') { const o = allTargetOptions(); $('camTargetGuest').value = o.some(v => v.value === cam.targetGuestId) ? cam.targetGuestId : ((o[0] || {}).value || ''); }
+    $('camGroupHostsBox').classList.toggle('hidden', cam.shotType !== 'guest_group');
+    $('camGroupHosts').checked = !!cam.includeHosts;
     $('camAngleBox').classList.toggle('hidden', cam.shotType !== 'manual_angle');
     if (cam.shotType === 'manual_angle') {
       $('camPanSlider').value = cam.pan || 0; $('camTiltSlider').value = cam.tilt || 0;

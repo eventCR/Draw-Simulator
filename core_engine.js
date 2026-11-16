@@ -148,7 +148,7 @@
 
   function isInsideStage(x, y) {
     const s = window.stage;
-    if (!s) return false;
+    if (!s || s.enabled === false) return false;               // ステージを削除している間は、どこもステージ上ではない
     return x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.d;
   }
 
@@ -342,11 +342,11 @@
     } catch (e) { log('上書き失敗: ' + e.message, 'error'); alert('上書き保存できませんでした。\n' + e.message + '\n「名前をつけて保存」をお試しください。'); }
   }
 
-  /** リセット: 会場 (外形・扉) とステージ本体だけ残し、客席・カメラ・登壇者・司会台・舞台什器・機材・モニター・パネル・スクリーン・図面を全部消す。
+  /** リセット: 会場 (外形・扉) だけ残し、ステージ・客席・カメラ・登壇者・司会台・舞台什器・機材・モニター・パネル・スクリーン・図面を全部消す。
    *  保存先も外す (前のファイルを誤って上書きしない)。「戻す」(Ctrl+Z) で元に戻せる */
   function resetAll() {
     const msg = (isDirty() ? '保存していない変更があります。\n' : '') +
-      '会場とステージだけを残して、客席・カメラ・登壇者・司会台・舞台什器・機材・モニター・パネル・スクリーン・図面を全部消します。\n\nリセットしますか?\n(「戻す」で元に戻せます。表示設定は変わりません)';
+      '会場(外形・天井高・扉)だけを残して、ステージ・客席・カメラ・登壇者・司会台・舞台什器・機材・モニター・パネル・スクリーン・図面を全部消します。\n\nリセットしますか?\n(「戻す」で元に戻せます。表示設定は変わりません)';
     if (!confirm(msg)) return;
     batch('リセット', () => {
       const cur = exportProject({ forHistory: true });
@@ -358,7 +358,7 @@
       m.monitor = keep('monitor', { monitors: [], selectedId: null });
       m.camera = keep('camera', { list: [], platforms: [], selectedId: null, selectedPlatformId: null });
       m.podium = keep('podium', { podiums: [], selectedPodiumId: null });
-      m.facility = keep('facility', { panels: [], screens: [], selectedPanelId: '', selectedScreenId: '' });
+      m.facility = keep('facility', { stage: Object.assign({}, (m.facility && m.facility.stage) || {}, { enabled: false }), panels: [], screens: [], selectedPanelId: '', selectedScreenId: '' });
       if (m.bgimage) m.bgimage = { bgProps: m.bgimage.bgProps };
       importProject({ modules: m });
       const seats = getModule('seats');
@@ -366,7 +366,7 @@
     });
     Object.assign(store, { kind: null, handle: null, fileId: null, name: '', stamp: 0 });
     markSaved();
-    log('リセットしました (会場とステージ以外を全部消し、保存先も外しました)', 'info');
+    log('リセットしました (会場以外を全部消し、保存先も外しました)', 'info');
   }
 
   function confirmSave() {                                           // 従来のダウンロード保存 (非対応ブラウザ用)
@@ -774,7 +774,7 @@
   function updateStats() {
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.innerText = v; };
     set('statRoom', window.room.w + '×' + window.room.d + 'mm');
-    set('statStage', 'W:' + window.stage.w + '×D:' + window.stage.d);
+    set('statStage', window.stage.enabled === false ? 'なし' : 'W:' + window.stage.w + '×D:' + window.stage.d);
     let st = { total: Array.isArray(window.seats) ? window.seats.length : 0, clear: 0, partial: 0 };
     const sm = getModule('seats');
     if (sm && typeof sm.getStats === 'function') {
@@ -896,7 +896,7 @@
   function getSystemSummary() {
     const out = { roomInfo: '', stats: '', cameraDetails: '', warnings: [] };
     try {
-      out.roomInfo = '会場 ' + window.room.w + '×' + window.room.d + 'mm / ステージ W' + window.stage.w + '×D' + window.stage.d + '×H' + window.stage.h;
+      out.roomInfo = '会場 ' + window.room.w + '×' + window.room.d + 'mm / ' + (window.stage.enabled === false ? 'ステージなし' : 'ステージ W' + window.stage.w + '×D' + window.stage.d + '×H' + window.stage.h);
       const sm = getModule('seats');
       const st = (sm && typeof sm.getStats === 'function') ? sm.getStats() : { total: (window.seats || []).length, clear: 0, partial: 0 };
       out.stats = '客席 ' + st.total + ' / 良好 ' + st.clear + ' / 干渉 ' + st.partial;

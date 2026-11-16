@@ -103,9 +103,11 @@
     pen.text('会場 D' + mm(room.d), X(0) - fs * 2.4 - fs * 0.2, Y(room.d / 2), { color: INK, align: 'right' });
 
     // ステージ
+    if (stage.enabled !== false) {
     pen.dim(X(stage.x), Y(stage.y) - fs * 1.1, X(stage.x + stage.w), Y(stage.y) - fs * 1.1, 'ステージ W' + mm(stage.w), { color: INK, textDy: -fs * 0.2, dir: -1 });
     pen.dim(X(stage.x) - fs * 1.1, Y(stage.y), X(stage.x) - fs * 1.1, Y(stage.y + stage.d), null, { color: INK });
     pen.label('ステージ D' + mm(stage.d) + ' (H' + mm(stage.h) + ')', X(stage.x + stage.w / 2), Y(stage.y + stage.d) - fs * 1.2, { color: INK });
+    }
 
     // バックパネル
     panels.forEach(p => {
@@ -149,8 +151,8 @@
         pen.label('列間隔 ' + mm(y2 - y1), xx - fs * 0.5, (Y(y1) + Y(y2)) / 2, { color: RED, size: fs * 0.9 });
       }
       // ステージ離隔 (前縁→最前列の前脚)
-      const sy = stage.y + stage.d, fy = A.y - cd / 2, xs = X(A.x + cw / 2) + fs * 0.8;
-      if (fy > sy) {
+      const sy = stage.y + stage.d, stOn = stage.enabled !== false, fy = A.y - cd / 2, xs = X(A.x + cw / 2) + fs * 0.8;
+      if (stOn && fy > sy) {
         pen.dim(xs, Y(sy), xs, Y(fy), null, { color: RED, tick: fs * 0.3 });
         pen.label('ステージ離隔 ' + mm(fy - sy), xs + fs * 0.5, (Y(sy) + Y(fy)) / 2, { color: RED, size: fs * 0.9 });
       }
@@ -171,7 +173,7 @@
 
     // 床面上のオブジェクトを奥行き(Y)の区間にして、間の距離 D を床の下に記載
     const iv = [];
-    iv.push({ a: stage.y, b: stage.y + stage.d });
+    if (stage.enabled !== false) iv.push({ a: stage.y, b: stage.y + stage.d });
     monitors.forEach(m => {
       if (m.placeOn === 'stage') return;
       iv.push({ a: m.y - 300, b: m.y + 300 });
@@ -193,8 +195,10 @@
     }
 
     // ステージ
+    if (stage.enabled !== false) {
     pen.dim(X(stage.y + stage.d) + fs * 0.8, Y(0), X(stage.y + stage.d) + fs * 0.8, Y(stage.h), null, { color: INK, tick: fs * 0.3 });
     pen.label('ステージ D' + mm(stage.d) + '×H' + mm(stage.h), X(stage.y + stage.d / 2), Y(0) + fs * 4.4, { color: INK, size: fs * 0.9 });
+    }
     // バックパネル
     panels.forEach(p => {
       const base = (window.isInsideStage && window.isInsideStage(p.x + p.w / 2, p.y)) ? stage.h : 0;
@@ -219,7 +223,7 @@
     const size = (w, d, h) => top ? 'W' + mm(w) + ' × D' + mm(d) + ' × H' + mm(h) : 'D' + mm(d) + ' × H' + mm(h);
     const L = [];
     L.push(['会場', top ? 'W' + mm(room.w) + ' × D' + mm(room.d) + ' × 天井高 H' + mm(room.h || 0) : 'D' + mm(room.d) + ' × 天井高 H' + mm(room.h || 0)]);
-    L.push(['ステージ', size(stage.w, stage.d, stage.h)]);
+    if (stage.enabled !== false) L.push(['ステージ', size(stage.w, stage.d, stage.h)]);
     panels.forEach(p => L.push([p.name || 'バックパネル', size(p.w, p.d, p.h)]));
     platforms.forEach(p => L.push([p.name || 'カメラ台', size(p.w, p.d, p.h || 0)]));
     const reps = (window.tabCameraModule && window.tabCameraModule.getCameraReport && window.tabCameraModule.getCameraReport()) || [];

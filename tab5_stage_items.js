@@ -31,7 +31,7 @@
   const depthOf = (it) => isRound(it) ? it.w : (it.d || 450);
 
   function baseZ(it) {
-    const stH = (window.stage && window.stage.h) || 0;
+    const stH = (window.stage && window.stage.enabled !== false && window.stage.h) || 0;
     if (it.baseType === 'floor') return 0;
     if (it.baseType === 'stage') return stH;
     return window.isInsideStage(it.x, it.y) ? stH : 0;

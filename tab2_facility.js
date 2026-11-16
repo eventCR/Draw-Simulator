@@ -41,7 +41,7 @@
       <div class="ui-group">
         <div class="ui-group-title">
           <span>🎭 ステージ寸法 &amp; 配置</span>
-          <label class="chk"><input type="checkbox" id="stageLockCheck"> 🔒 位置ロック</label>
+          <span><button class="btn-action sm btn-danger" id="btnStageToggle">ステージを削除</button> <label class="chk"><input type="checkbox" id="stageLockCheck"> 🔒 位置ロック</label></span>
         </div>
         <div class="ui-row">
           <div class="input-box"><label>幅 (W mm)</label><input type="number" id="stageW" step="500"></div>
@@ -160,6 +160,11 @@
     ['stageW', 'stageD', 'stageH', 'stageX', 'stageY'].forEach(id =>
       $(id).addEventListener('change', () => { readStage(); syncUI(); redraw(); commit('ステージ変更'); }));
 
+    $('btnStageToggle').addEventListener('click', () => {
+      const s = window.stage, on = s.enabled !== false;
+      s.enabled = !on;                                                // 削除 = 非表示にして、高さなどの基準から外す (数値は残るので、追加で元に戻る)
+      syncUI(); redraw(); commit(on ? 'ステージ削除' : 'ステージ追加');
+    });
     $('stageLockCheck').addEventListener('change', e => {
       window.isStageLocked = e.target.checked;
       syncUI(); redraw(); commit('ステージロック');
@@ -319,8 +324,12 @@
     const s = window.stage;
     $('stageW').value = s.w; $('stageD').value = s.d; $('stageH').value = s.h;
     $('stageX').value = Math.round(s.x); $('stageY').value = Math.round(s.y);
+    const stOn = s.enabled !== false;
+    $('btnStageToggle').textContent = stOn ? 'ステージを削除' : '＋ ステージを追加';
+    $('btnStageToggle').className = 'btn-action sm ' + (stOn ? 'btn-danger' : 'btn-green');
+    ['stageW', 'stageD', 'stageH', 'stageLockCheck'].forEach(id => { $(id).disabled = !stOn; });
     $('stageLockCheck').checked = !!window.isStageLocked;
-    $('stageX').disabled = $('stageY').disabled = !!window.isStageLocked;
+    $('stageX').disabled = $('stageY').disabled = !!window.isStageLocked || !stOn;
     syncPanelUI();
     syncScreenUI();
   }
@@ -339,14 +348,16 @@
   function drawTop(ctx) {
     const T = window.Core.drawText, st = window.stage;
 
-    ctx.save();
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(st.x, st.y, st.w, st.d);
-    if (window.isStageLocked) { ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 30; }
-    else { ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 40; ctx.setLineDash([100, 50]); }
-    ctx.strokeRect(st.x, st.y, st.w, st.d);
-    ctx.restore();
-    T(ctx, 'STAGE', st.x + st.w / 2, st.y + st.d / 2, { px: 34, bold: true, color: '#cbd5e1', stroke: null });
+    if (st.enabled !== false) {
+      ctx.save();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(st.x, st.y, st.w, st.d);
+      if (window.isStageLocked) { ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 30; }
+      else { ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 40; ctx.setLineDash([100, 50]); }
+      ctx.strokeRect(st.x, st.y, st.w, st.d);
+      ctx.restore();
+      T(ctx, 'STAGE', st.x + st.w / 2, st.y + st.d / 2, { px: 34, bold: true, color: '#cbd5e1', stroke: null });
+    }
 
     window.panels.forEach(p => {
       if (!p.enabled) return;
@@ -380,18 +391,20 @@
   function drawSide(ctx) {
     const T = window.Core.drawText, st = window.stage, ceiling = (window.room && window.room.h) || 5000;
 
-    ctx.save();
-    ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 30;
-    ctx.fillRect(st.y, 0, st.d, -st.h);
-    ctx.strokeRect(st.y, 0, st.d, -st.h);
-    ctx.restore();
-    T(ctx, 'STAGE (H:' + st.h + ')', st.y + st.d / 2, -st.h / 2, { px: 10, bold: true, color: '#475569' });
+    if (st.enabled !== false) {
+      ctx.save();
+      ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 30;
+      ctx.fillRect(st.y, 0, st.d, -st.h);
+      ctx.strokeRect(st.y, 0, st.d, -st.h);
+      ctx.restore();
+      T(ctx, 'STAGE (H:' + st.h + ')', st.y + st.d / 2, -st.h / 2, { px: 10, bold: true, color: '#475569' });
+    }
 
     const fov = (window.tabCameraModule && window.tabCameraModule.getFovSelection) ? window.tabCameraModule.getFovSelection() : null;
     window.panels.forEach(p => {
       if (!p.enabled) return;
       if (fov && !fov.panelIds.has(p.id) && p.id !== window.selectedPanelId) return;
-      const pos = panelPos(p), baseZ = p.posType === 'behind_stage' && !p.customPos ? 0 : st.h;
+      const pos = panelPos(p), baseZ = p.posType === 'behind_stage' && !p.customPos ? 0 : (st.enabled === false ? 0 : st.h);
       ctx.save();
       ctx.fillStyle = '#e2e8f0'; ctx.strokeStyle = '#475569'; ctx.lineWidth = 20;
       ctx.fillRect(pos.y, -baseZ, p.d, -p.h);
@@ -429,7 +442,7 @@
         return { type: 'panel', id: p.id, offX: pos.x - wx, offY: pos.y - wy };
       }
     }
-    if (!window.isStageLocked) {
+    if (!window.isStageLocked && window.stage.enabled !== false) {
       const st = window.stage;
       if (wx >= st.x && wx <= st.x + st.w && wy >= st.y && wy <= st.y + st.d) {
         return { type: 'stage', offX: st.x - wx, offY: st.y - wy };
@@ -479,6 +492,6 @@
   }
 
   window.tabFacilityModule = { init: buildUI, drawTop, drawSide, hitTest, onGrab, handleDrag, exportData, importData, syncUI, getPanelPos: panelPos,
-    getPanelZRange: (p) => { const bz = p.posType === 'behind_stage' && !p.customPos ? 0 : window.stage.h; return [bz, bz + p.h]; } };
+    getPanelZRange: (p) => { const bz = p.posType === 'behind_stage' && !p.customPos ? 0 : (window.stage.enabled === false ? 0 : window.stage.h); return [bz, bz + p.h]; } };
   window.Core.register('facility', window.tabFacilityModule, { order: 20 });
 })();

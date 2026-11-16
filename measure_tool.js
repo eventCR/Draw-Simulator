@@ -86,7 +86,7 @@ window.MeasureTool = (function () {
       }
       else [0, room.d].forEach(y => { add(y, 0, 'room'); if (room.h) add(y, room.h, 'room'); });
     }
-    if (st) {
+    if (st && st.enabled !== false) {
       if (top) {
         [[st.x, st.y], [st.x + st.w, st.y], [st.x, st.y + st.d], [st.x + st.w, st.y + st.d]].forEach(p => add(p[0], p[1], 'stage'));
       } else {
